@@ -1,0 +1,277 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  password      String
+  emailVerified DateTime?
+  image         String?
+  role          String    @default("CUSTOMER")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  vendor    Vendor?
+  addresses Address[]
+  orders    Order[]
+  reviews   Review[]
+  wishlist  WishlistItem[]
+  auditLogs AuditLog[]
+}
+
+model Vendor {
+  id           String  @id @default(cuid())
+  name         String
+  slug         String  @unique
+  logo         String?
+  banner       String?
+  contactEmail String
+  contactPhone String?
+  address      String?
+  description  String?
+  status       String  @default("PENDING")
+  userId       String  @unique
+  user         User    @relation(fields: [userId], references: [id])
+
+  products  Product[]
+  services  Service[]
+  orders    Order[]   @relation("VendorOrders")
+  coupons   Coupon[]
+  reviews   Review[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Category {
+  id        String     @id @default(cuid())
+  name      String
+  slug      String     @unique
+  parentId  String?
+  parent    Category?  @relation("SubCategories", fields: [parentId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  children  Category[] @relation("SubCategories")
+  products  Product[]
+  services  Service[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model Product {
+  id             String      @id @default(cuid())
+  type           ProductType @default(STANDARD)
+  title          String
+  description    String
+  price          Float
+  salePrice      Float?
+  sku            String?  @unique
+  stock          Int      @default(0)
+  images         String   @default("[]") // Store as JSON string for SQLite
+  tags           String   @default("[]") // Store as JSON string for SQLite
+  ageRange       String?
+  brand          String?
+  shippingWeight Float?
+  vendorId       String
+  vendor         Vendor   @relation(fields: [vendorId], references: [id])
+  categoryId     String
+  category       Category @relation(fields: [categoryId], references: [id])
+
+  orderItems    OrderItem[]
+  reviews       Review[]
+  wishlistItems WishlistItem[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  balloonDetail BalloonDetail?
+
+  @@index([vendorId])
+  @@index([categoryId])
+}
+
+model Service {
+  id              String   @id @default(cuid())
+  title           String
+  description     String
+  basePrice       Float
+  duration        Int // in minutes
+  serviceArea     String?
+  capacityPerSlot Int      @default(1)
+  vendorId        String
+  vendor          Vendor   @relation(fields: [vendorId], references: [id])
+  categoryId      String
+  category        Category @relation(fields: [categoryId], references: [id])
+
+  availability Availability[]
+  bookings     Booking[]
+  reviews      Review[]
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([vendorId])
+  @@index([categoryId])
+}
+
+model Availability {
+  id           String    @id @default(cuid())
+  serviceId    String
+  service      Service   @relation(fields: [serviceId], references: [id])
+  dayOfWeek    Int // 0-6 (Sunday-Saturday)
+  startTime    String // "09:00"
+  endTime      String // "17:00"
+  isBlackout   Boolean   @default(false)
+  specificDate DateTime? // Optional for specific date blackout
+}
+
+model Booking {
+  id        String   @id @default(cuid())
+  serviceId String
+  service   Service  @relation(fields: [serviceId], references: [id])
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id])
+  date      DateTime
+  startTime String
+  endTime   String
+  status    String   @default("CONFIRMED")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Address {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  governorate String
+  area        String
+  block       String
+  street      String
+  building    String
+  floor       String?
+  apartment   String?
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Order {
+  id              String  @id @default(cuid())
+  customerEmail   String
+  customerPhone   String?
+  address         String // Snapshotted address
+  totalAmount     Float
+  discountAmount  Float   @default(0)
+  deliveryFee     Float   @default(0)
+  status          String  @default("PENDING")
+  paymentProvider String // "COD", "CARD"
+  paymentStatus   String  @default("PENDING")
+
+  userId      String
+  user        User    @relation(fields: [userId], references: [id])
+  vendorId    String? // If it's a sub-order
+  vendor      Vendor? @relation("VendorOrders", fields: [vendorId], references: [id])
+  parentId    String? // Link to parent order if sub-order
+  parentOrder Order?  @relation("SubOrders", fields: [parentId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  subOrders   Order[] @relation("SubOrders")
+
+  items    OrderItem[]
+  bookings Booking[]
+  couponId String?
+  coupon   Coupon?     @relation(fields: [couponId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  order     Order   @relation(fields: [orderId], references: [id])
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  quantity  Int
+  price     Float
+}
+
+model Coupon {
+  id            String    @id @default(cuid())
+  code          String    @unique
+  discount      Float
+  type          String    @default("PERCENTAGE")
+  minCartAmount Float?
+  expiryDate    DateTime?
+  vendorId      String? // If null, it's a global coupon
+  vendor        Vendor?   @relation(fields: [vendorId], references: [id])
+  orders        Order[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Review {
+  id        String   @id @default(cuid())
+  rating    Int
+  comment   String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  vendorId  String
+  vendor    Vendor   @relation(fields: [vendorId], references: [id])
+  productId String?
+  product   Product? @relation(fields: [productId], references: [id])
+  serviceId String?
+  service   Service? @relation(fields: [serviceId], references: [id])
+  response  String? // Vendor response
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model WishlistItem {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+  createdAt DateTime @default(now())
+}
+
+model DeliveryZone {
+  id          String @id @default(cuid())
+  area        String @unique
+  governorate String
+  deliveryFee Float
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  action    String
+  details   String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+}
+
+enum ProductType {
+  STANDARD
+  BALLOON
+}
+
+model BalloonDetail {
+  id                String  @id @default(cuid())
+  productId         String  @unique
+  product           Product @relation(fields: [productId], references: [id])
+  isFragile         Boolean @default(true)
+  inflationLeadTime Int     @default(0) // Minutes needed to prepare
+  maxHeliumCapacity Float? // Cubic feet or unit cost for helium tracking
+
+  inflationOptions InflationOption[]
+}
+
+model InflationOption {
+  id              String        @id @default(cuid())
+  balloonDetailId String
+  balloonDetail   BalloonDetail @relation(fields: [balloonDetailId], references: [id])
+  name            String // e.g., "Helium", "Air", "Flat"
+  price           Float // Additional cost
+  isHelium        Boolean       @default(false)
+}
